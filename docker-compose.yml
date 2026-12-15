@@ -1,0 +1,22 @@
+# Generic local compose (no VPS/host-specific details).
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: portfolio-opt:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "0.50"
+    pids_limit: 128
+    restart: unless-stopped
