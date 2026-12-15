@@ -44,3 +44,6 @@ scripts/verify-security.sh
 
 # Local data/prompt (not for public repo)
 returns.csv
+
+# Private docs (not for public repo)
+docs/private/
