@@ -27,22 +27,25 @@ def _error_payload(message: str, code: str) -> dict[str, Any]:
 
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ValidationError)
-    async def handle_validation(_: Request, exc: ValidationError) -> JSONResponse:
+    async def handle_validation(request: Request, exc: ValidationError) -> JSONResponse:
+        _log_http_error(request, 422, "invalid_input", exc)
         return JSONResponse(status_code=422, content=_error_payload(str(exc), "invalid_input"))
 
     @app.exception_handler(InsufficientDataError)
-    async def handle_insufficient(_: Request, exc: InsufficientDataError) -> JSONResponse:
+    async def handle_insufficient(request: Request, exc: InsufficientDataError) -> JSONResponse:
+        _log_http_error(request, 422, "insufficient_data", exc)
         return JSONResponse(status_code=422, content=_error_payload(str(exc), "insufficient_data"))
 
     @app.exception_handler(InfeasibleConstraintsError)
-    async def handle_infeasible(_: Request, exc: InfeasibleConstraintsError) -> JSONResponse:
+    async def handle_infeasible(request: Request, exc: InfeasibleConstraintsError) -> JSONResponse:
+        _log_http_error(request, 422, "infeasible_constraints", exc)
         return JSONResponse(
             status_code=422, content=_error_payload(str(exc), "infeasible_constraints")
         )
 
     @app.exception_handler(SolverFailureError)
-    async def handle_solver(_: Request, exc: SolverFailureError) -> JSONResponse:
-        logger.warning("solver_failure", extra={"error": type(exc).__name__})
+    async def handle_solver(request: Request, exc: SolverFailureError) -> JSONResponse:
+        _log_http_error(request, 500, "solver_error", exc, level="error")
         return JSONResponse(
             status_code=500,
             content=_error_payload(
@@ -52,20 +55,23 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(PortfolioOptimizationError)
-    async def handle_domain(_: Request, exc: PortfolioOptimizationError) -> JSONResponse:
-        logger.warning("domain_error", extra={"error": type(exc).__name__})
+    async def handle_domain(request: Request, exc: PortfolioOptimizationError) -> JSONResponse:
+        _log_http_error(request, 422, "domain_error", exc)
         return JSONResponse(
             status_code=422,
             content=_error_payload("La solicitud no pudo ser procesada.", "domain_error"),
         )
 
     @app.exception_handler(RequestValidationError)
-    async def handle_request_validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def handle_request_validation(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
         message = _friendly_validation_message(exc)
+        _log_http_error(request, 422, "invalid_request", exc, message=message)
         return JSONResponse(status_code=422, content=_error_payload(message, "invalid_request"))
 
     @app.exception_handler(StarletteHTTPException)
-    async def handle_http_exception(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = "http_error"
         if exc.status_code == 413:
             detail = "El archivo excede el tamaño máximo permitido."
@@ -93,11 +99,12 @@ def install_error_handlers(app: FastAPI) -> None:
             if exc.status_code >= 500:
                 detail = "Ocurrió un error interno inesperado."
                 code = "internal_error"
+        _log_http_error(request, exc.status_code, code, exc, message=detail)
         return JSONResponse(status_code=exc.status_code, content=_error_payload(detail, code))
 
     @app.exception_handler(TimeoutError)
-    async def handle_timeout(_: Request, exc: TimeoutError) -> JSONResponse:
-        logger.warning("optimization_timeout", extra={"error": type(exc).__name__})
+    async def handle_timeout(request: Request, exc: TimeoutError) -> JSONResponse:
+        _log_http_error(request, 503, "optimization_timeout", exc, level="warning")
         return JSONResponse(
             status_code=503,
             content=_error_payload(
@@ -107,12 +114,41 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(Exception)
-    async def handle_unexpected(_: Request, exc: Exception) -> JSONResponse:
-        logger.exception("unexpected_error", extra={"error": type(exc).__name__})
+    async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+        _log_http_error(request, 500, "internal_error", exc, level="exception")
         return JSONResponse(
             status_code=500,
             content=_error_payload("Ocurrió un error interno inesperado.", "internal_error"),
         )
+
+
+def _log_http_error(
+    request: Request,
+    status_code: int,
+    code: str,
+    exc: Exception,
+    *,
+    message: str | None = None,
+    level: str = "warning",
+) -> None:
+    payload = {
+        "event": "http_error",
+        "request_id": getattr(request.state, "request_id", None),
+        "method": request.method,
+        "path": request.url.path,
+        "status_code": status_code,
+        "error_code": code,
+        "error_type": type(exc).__name__,
+    }
+    if message:
+        payload["error_message"] = message
+    log = logger.warning
+    if level == "error":
+        log = logger.error
+    elif level == "exception":
+        logger.exception("http_error", extra={"fields": payload})
+        return
+    log("http_error", extra={"fields": payload})
 
 
 def _friendly_validation_message(exc: RequestValidationError) -> str:

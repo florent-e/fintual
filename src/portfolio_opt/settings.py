@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     app_name: str = "portfolio-opt"
     environment: str = "development"
     docs_enabled: bool = True
+    log_level: str = "INFO"
 
     max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1)
     max_rows: int = Field(default=5000, ge=1)

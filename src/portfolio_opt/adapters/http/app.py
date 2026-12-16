@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import math
 import time
@@ -32,6 +31,7 @@ from portfolio_opt.application.optimize_portfolio import (
 )
 from portfolio_opt.domain.errors import ValidationError
 from portfolio_opt.domain.models import CleanReturns
+from portfolio_opt.logging_config import configure_logging
 from portfolio_opt.settings import Settings
 
 logger = logging.getLogger("portfolio_opt")
@@ -62,6 +62,7 @@ class RateLimiter:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
+    configure_logging(settings.log_level)
     docs_url = "/docs" if settings.docs_enabled else None
     redoc_url = "/redoc" if settings.docs_enabled else None
     openapi_url = "/openapi.json" if settings.docs_enabled else None
@@ -137,17 +138,18 @@ def _install_middleware(app: FastAPI) -> None:
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
 
         logger.info(
-            json.dumps(
-                {
+            "http_request",
+            extra={
+                "fields": {
                     "event": "http_request",
                     "request_id": request_id,
                     "method": request.method,
                     "path": request.url.path,
                     "status_code": response.status_code,
                     "duration_ms": duration_ms,
-                },
-                ensure_ascii=False,
-            )
+                    "client_ip": client_ip,
+                }
+            },
         )
         return response
 
@@ -174,7 +176,33 @@ def _install_routes(app: FastAPI) -> None:
         max_weight: float = Form(..., description="Peso máximo por activo (0, 1]"),  # noqa: B008
         settings: Settings = Depends(get_settings),  # noqa: B008
     ) -> dict[str, Any]:
+        request_id = getattr(request.state, "request_id", None)
+        logger.info(
+            "optimize_portfolio_request_received",
+            extra={
+                "fields": {
+                    "event": "optimize_portfolio_request_received",
+                    "request_id": request_id,
+                    "risk_level": risk_level,
+                    "max_weight": max_weight,
+                    "content_type": file.content_type,
+                    "upload_filename_present": bool(file.filename),
+                }
+            },
+        )
         content = await _read_upload_with_limit(file, settings.max_upload_bytes)
+        logger.info(
+            "optimize_portfolio_request_validated_size",
+            extra={
+                "fields": {
+                    "event": "optimize_portfolio_request_validated_size",
+                    "request_id": request_id,
+                    "risk_level": risk_level,
+                    "max_weight": max_weight,
+                    "file_size_bytes": len(content),
+                }
+            },
+        )
         use_case: OptimizePortfolio = request.app.state.use_case
         semaphore: asyncio.Semaphore = request.app.state.optimizer_semaphore
 
@@ -191,6 +219,19 @@ def _install_routes(app: FastAPI) -> None:
                 timeout=settings.solver_timeout_seconds + 1.0,
             )
 
+        logger.info(
+            "optimize_portfolio_request_completed",
+            extra={
+                "fields": {
+                    "event": "optimize_portfolio_request_completed",
+                    "request_id": request_id,
+                    "risk_level": risk_level,
+                    "max_weight": max_weight,
+                    "assets_count": len(result.tickers),
+                    "warnings_count": len(result.warnings),
+                }
+            },
+        )
         return format_optimal_portfolio(result)
 
 
