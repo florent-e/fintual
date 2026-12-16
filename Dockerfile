@@ -1,29 +1,33 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml README.md ./
+COPY requirements.lock.txt pyproject.toml README.md ./
 COPY src ./src
-RUN python -m pip install --upgrade pip \
-    && pip install --prefix=/install --no-cache-dir .
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+RUN pip install --require-hashes -r requirements.lock.txt \
+    && pip install --no-deps .
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/src
+    PATH="/opt/venv/bin:$PATH"
 WORKDIR /app
 
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin appuser
-COPY --from=builder /install /usr/local
-COPY --chown=appuser:appuser src ./src
-COPY --chown=appuser:appuser pyproject.toml README.md ./
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=10001:10001 src ./src
+COPY --chown=10001:10001 pyproject.toml README.md ./
 
 USER 10001:10001
 EXPOSE 8000

@@ -18,3 +18,5 @@ scripts
 docs/private
 preguntas_fintual_investment_dev.pdf
 returns.csv
+*.pem
+*.key
