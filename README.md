@@ -1,3 +1,20 @@
+## Explicaciones humana
+
+# Qué método de optimización usaste?
+
+Usé Markowitz mean-variance con shrinkage (mu_shrunk = (1 - delta) * mu_muestra + delta * media_cross_sectional, con delta = 0.5).
+El riesgo es la covarianza de Ledoit-Wolf anualizada (x252 dias)
+Necesita minimo 60 observaciones diarias validas despues de limpieza, por ticker. La suma de los pesos de optimisacion es 1.
+
+
+# Por qué lo elegiste?
+
+Lo elegi porque mis investigaciones con AI me encaminaron a este modelo. No conocia esos modelos exactamente, asi que la AI esta mas al tanto de la literatura casi actual. Analiso la problematica y el archivo muestra. Le pedi explicarme los modelos de optimizacion mas adecuados y darme las ventajas y desventajas. Le pedi explicaciones sobre los parametros tambien para asegurarme que los tenia bien entendidos. Las respuestas de la AI se me hicieron realistas, y en el caso de trabajar con el equipo de Fintual, seguramente preguntaria a uno de los financieros del equipo que me conviene implementar dado las entradas y las expectativas del resultado.
+
+
+
+## Lo que sigue fue generado por la AI:
+
 # Portfolio Optimization API
 
 API REST en Python (FastAPI) que estima un portafolio óptimo a partir de retornos diarios históricos. Fue construida como solución a la prueba técnica (optimizador de portafolios).
